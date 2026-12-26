@@ -39,6 +39,34 @@ describe('ThumbnailInjector', () => {
     expect(parsed).toMatchObject({ type: 'start_download', payload: { videoId: 'dQw4w9WgXcQ', kind: 'audio', displayTitle: 'A useful video' } });
   });
 
+  it('rebinds the actions when YouTube reuses a card for another video', () => {
+    const injector = new ThumbnailInjector(vi.fn());
+    const settings = { enabled: true, showVideoButton: true, showAudioButton: true };
+    injector.inject(settings);
+    const link = document.querySelector<HTMLAnchorElement>('a#thumbnail');
+    if (link === null) throw new Error('Missing thumbnail link');
+    link.href = 'https://www.youtube.com/watch?v=aqz-KE-bpKQ';
+    injector.inject(settings);
+    const title = document.querySelector('h3');
+    if (title !== null) title.textContent = 'Another video';
+
+    expect(document.querySelectorAll('.ld-thumbnail-button')).toHaveLength(2);
+    document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.click();
+    expect(sendMessage.mock.calls.at(-1)?.[0]).toMatchObject({
+      type: 'start_download',
+      payload: { videoId: 'aqz-KE-bpKQ', url: 'https://www.youtube.com/watch?v=aqz-KE-bpKQ', displayTitle: 'Another video' },
+    });
+  });
+
+  it('removes the actions when a reused card no longer shows a watch link', () => {
+    const injector = new ThumbnailInjector(vi.fn());
+    const settings = { enabled: true, showVideoButton: true, showAudioButton: true };
+    injector.inject(settings);
+    document.querySelector('a#thumbnail')?.setAttribute('href', 'https://www.youtube.com/shorts/aqz-KE-bpKQ');
+    injector.inject(settings);
+    expect(document.querySelector('.ld-thumbnail-actions')).toBeNull();
+  });
+
   it('hides existing card actions and skips injection while disabled', () => {
     const injector = new ThumbnailInjector(vi.fn());
     injector.inject({ enabled: true, showVideoButton: true, showAudioButton: true });

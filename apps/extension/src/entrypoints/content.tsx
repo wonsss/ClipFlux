@@ -71,7 +71,7 @@ export default defineContentScript({
     }); } catch { stopForInvalidatedContext(); }
     document.addEventListener('yt-navigate-finish', scheduleInject);
     observerRef.current = new MutationObserver(() => { if (!contextInvalidated) scheduleInject(); });
-    observerRef.current.observe(document.documentElement, { childList: true, subtree: true });
+    observerRef.current.observe(document.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['href'] });
     inject();
   },
 });

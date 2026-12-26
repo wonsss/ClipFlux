@@ -10,11 +10,14 @@ const settings = (): HelperSettings => structuredClone(DEFAULT_HELPER_SETTINGS);
 describe('command builder', () => {
   it('builds the default 1080p command without a shell', () => {
     const result = buildDownloadCommand(request, settings(), paths);
-    expect(result.args).toContain('bv*[height<=1080][ext=mp4]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]');
+    expect(result.args).toContain('bv*[height<=1080]+ba[ext=m4a]/bv*[height<=1080]+ba/b[height<=1080]');
+    expect(result.args[result.args.indexOf('-S') + 1]).toBe('lang,quality,res,fps,vext,vcodec:h264,acodec:aac');
     expect(result.args).toContain('--no-playlist');
   });
   it('supports best and fixed qualities', () => {
-    expect(videoFormat('best')).toContain('bv*[ext=mp4]');
+    expect(videoFormat('best')).toBe('bv*+ba[ext=m4a]/bv*+ba/b');
+    // An MP4-only filter would skip 1440p/2160p streams that exist only as WebM.
+    expect(videoFormat('2160p')).not.toContain('ext=mp4');
     expect(videoFormat('2160p')).toContain('height<=2160');
     expect(videoFormat('1440p')).toContain('height<=1440');
     expect(videoFormat('720p')).toContain('height<=720');

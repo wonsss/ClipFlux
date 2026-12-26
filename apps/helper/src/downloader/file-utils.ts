@@ -13,7 +13,9 @@ export async function pathExists(path: string): Promise<boolean> {
 }
 
 // Finds the produced media file inside a staging directory when yt-dlp did not
-// report its after-move path (e.g. a postprocessor error aborted the run).
+// report its after-move path (e.g. a postprocessor error aborted the run). Only the
+// exact `<baseName>.<ext>` counts: `video.f137.mp4` or `video.temp.mp4` are single
+// streams or half-written merges, not a finished download.
 export async function findStagedFile(
   stagingDirectory: string,
   baseName: string,
@@ -22,7 +24,10 @@ export async function findStagedFile(
   try {
     const entries = await readdir(stagingDirectory);
     const match = entries
-      .filter((entry) => extensions.includes(extname(entry).slice(1).toLowerCase()) && entry.startsWith(`${baseName}.`))
+      .filter((entry) => {
+        const extension = extname(entry);
+        return extensions.includes(extension.slice(1).toLowerCase()) && entry === `${baseName}${extension}`;
+      })
       .sort()[0];
     return match === undefined ? undefined : join(stagingDirectory, match);
   } catch {

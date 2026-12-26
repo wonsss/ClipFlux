@@ -1,8 +1,9 @@
-import { chmod, mkdir, mkdtemp, writeFile } from 'node:fs/promises';
+import { chmod, mkdir, mkdtemp, readFile, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { DEFAULT_HELPER_SETTINGS, type HelperMessage, type StartDownloadPayload } from '@local-downloader/protocol';
+import { DownloadRegistry } from '../src/downloader/download-registry';
 import { DownloadRunner } from '../src/downloader/download-runner';
 import { createRuntimePaths } from '../src/runtime/paths';
 import { RuntimeManager } from '../src/runtime/runtime-manager';
@@ -53,5 +54,36 @@ describe('DownloadRunner integration', () => {
     });
     expect(secondEvents.some((event) => event.type === 'download_started')).toBe(false);
     expect(secondEvents.at(-1)).toMatchObject({ type: 'download_failed', reason: 'Download cancelled' });
+  });
+
+  it('fails instead of finalizing a lone video stream when the audio stream fails', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'local-downloader-partial-test-'));
+    const paths = createRuntimePaths(directory);
+    await mkdir(paths.runtimeDirectory, { recursive: true });
+    await writeFile(paths.ytDlp, `#!${process.execPath}
+const fs = require('node:fs');
+const output = process.argv[process.argv.indexOf('-o') + 1].replace('.%(ext)s', '');
+fs.writeFileSync(output + '.info.json', JSON.stringify({ title: 'Song' }));
+fs.writeFileSync(output + '.f137.mp4', 'video only');
+process.stderr.write('ERROR: unable to download video data: HTTP Error 403: Forbidden\\n');
+process.exitCode = 1;
+`);
+    await chmod(paths.ytDlp, 0o755);
+    const saved = join(directory, 'Video', 'Song.mp4');
+    await mkdir(join(directory, 'Video'));
+    await writeFile(saved, 'good copy');
+    const registry = new DownloadRegistry(join(paths.applicationSupport, 'downloads.json'));
+    await registry.record('dQw4w9WgXcQ', 'video', 'Song.mp4');
+    const runner = new DownloadRunner(new RuntimeManager(paths, false, []), 2, 20, registry);
+    const settings = structuredClone(DEFAULT_HELPER_SETTINGS);
+    settings.output.baseDirectory = directory;
+    const request: StartDownloadPayload = { taskId: '00000000-0000-4000-8000-000000000003', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId: 'dQw4w9WgXcQ', kind: 'video' };
+    const last = await new Promise<HelperMessage>((resolve, reject) => {
+      runner.start(request, settings, (event) => {
+        if (event.type === 'download_completed' || event.type === 'download_failed') resolve(event);
+      }).catch(reject);
+    });
+    expect(last.type).toBe('download_failed');
+    expect(await readFile(saved, 'utf8')).toBe('good copy');
   });
 });

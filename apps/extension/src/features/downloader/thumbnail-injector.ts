@@ -41,10 +41,14 @@ export class ThumbnailInjector {
     }
     for (const card of root.querySelectorAll<HTMLElement>(CARD_SELECTOR)) {
       const link = this.thumbnailLinkFor(card);
-      if (link === null) continue;
-      const videoId = currentVideoId(new URL(link.href, window.location.origin).toString());
-      if (videoId === null) continue;
-      const existing = card.querySelector<HTMLElement>('[data-local-downloader-thumbnail-actions="true"]');
+      const videoId = link === null ? null : currentVideoId(new URL(link.href, window.location.origin).toString());
+      let existing = card.querySelector<HTMLElement>('[data-local-downloader-thumbnail-actions="true"]');
+      // YouTube reuses card elements for other videos; actions bound to the old one must go.
+      if (existing !== null && existing.dataset['videoId'] !== videoId) {
+        existing.remove();
+        existing = null;
+      }
+      if (link === null || videoId === null) continue;
       if (existing !== null) {
         existing.hidden = false;
         const host = this.thumbnailHostFor(link);
@@ -58,9 +62,9 @@ export class ThumbnailInjector {
       }
       const actions = document.createElement('div');
       actions.dataset['localDownloaderThumbnailActions'] = 'true';
+      actions.dataset['videoId'] = videoId;
       actions.className = 'ld-thumbnail-actions';
-      const title = this.titleFor(card);
-      actions.append(this.button('video', videoId, title), this.button('audio', videoId, title));
+      actions.append(this.button('video', videoId, card), this.button('audio', videoId, card));
       const host = this.thumbnailHostFor(link);
       if (host === null) continue;
       host.classList.add('ld-thumbnail-host');
@@ -69,7 +73,8 @@ export class ThumbnailInjector {
     }
   }
 
-  private button(kind: DownloadKind, videoId: string, title: string): HTMLButtonElement {
+  private button(kind: DownloadKind, videoId: string, card: HTMLElement): HTMLButtonElement {
+    const title = this.titleFor(card);
     const button = document.createElement('button');
     button.type = 'button';
     button.className = `ld-thumbnail-button ld-thumbnail-button--${kind}`;
@@ -84,6 +89,8 @@ export class ThumbnailInjector {
       event.stopPropagation();
       if (button.dataset['state'] === 'busy') return;
       const taskId = crypto.randomUUID();
+      // The title may render after the link when a card is reused, so read it now.
+      const displayTitle = this.titleFor(card);
       button.dataset['state'] = 'busy';
       button.innerHTML = kind === 'video' ? VIDEO_ICON : AUDIO_ICON;
       button.setAttribute('aria-busy', 'true');
@@ -91,7 +98,7 @@ export class ThumbnailInjector {
       this.taskButtons.set(taskId, button);
       void safeSendRuntimeMessage({
         type: 'start_download',
-        payload: { taskId, videoId, kind, displayTitle: title, url: `https://www.youtube.com/watch?v=${videoId}` },
+        payload: { taskId, videoId, kind, displayTitle, url: `https://www.youtube.com/watch?v=${videoId}` },
       }).catch(() => { this.onSetupRequired(); this.fail(button, taskId, 'Downloader setup required'); });
     });
     const key = this.downloadKey(videoId, kind);

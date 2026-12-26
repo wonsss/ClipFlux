@@ -17,11 +17,16 @@ const HEIGHTS: Partial<Record<VideoQuality, number>> = {
   '2160p': 2160, '1440p': 1440, '1080p': 1080, '720p': 720, '480p': 480,
 };
 
+// Resolution and frame rate win first, so 1440p/2160p streams (AV1/VP9 only) are not
+// skipped. At equal resolution QuickTime support decides: MP4 streams beat WebM (VP9), and
+// H.264 beats AV1, which only newer Macs decode.
+export const VIDEO_FORMAT_SORT = 'lang,quality,res,fps,vext,vcodec:h264,acodec:aac';
+
 export function videoFormat(quality: VideoQuality): string {
-  if (quality === 'best') return 'bv*[ext=mp4]+ba[ext=m4a]/bv*+ba/b';
+  if (quality === 'best') return 'bv*+ba[ext=m4a]/bv*+ba/b';
   const height = quality === 'best-up-to-1080p' ? 1080 : HEIGHTS[quality];
   if (height === undefined) throw new Error('Unsupported video quality');
-  return `bv*[height<=${height}][ext=mp4]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}]`;
+  return `bv*[height<=${height}]+ba[ext=m4a]/bv*[height<=${height}]+ba/b[height<=${height}]`;
 }
 
 // Only mp3/m4a are produced; m4a sources are preferred so extraction avoids
@@ -78,7 +83,7 @@ export function buildDownloadCommand(
     '-o', join(stagingDirectory, `${isAudio ? AUDIO_BASE_NAME : VIDEO_BASE_NAME}.%(ext)s`),
   ];
   if (request.kind === 'video') {
-    args.push('-f', videoFormat(settings.video.quality), '--merge-output-format', settings.video.container, '--embed-metadata', '--embed-chapters', '--write-info-json');
+    args.push('-f', videoFormat(settings.video.quality), '-S', VIDEO_FORMAT_SORT, '--merge-output-format', settings.video.container, '--embed-metadata', '--embed-chapters', '--write-info-json');
   } else {
     args.push(...audioArgs(settings), ...METADATA_PARSE_ARGS, ...ARTWORK_AND_INFO_ARGS);
   }
