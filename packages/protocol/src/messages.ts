@@ -43,7 +43,9 @@ export type HelperMessage = z.infer<typeof HelperMessageSchema>;
 export const BrowserMessageSchema = z.discriminatedUnion('type', [
   z.object({ type: z.literal('start_download'), payload: BrowserStartDownloadPayloadSchema }).strict(),
   z.object({ type: z.literal('cancel_download'), taskId: z.uuid() }).strict(),
+  z.object({ type: z.literal('cancel_all_downloads') }).strict(),
   z.object({ type: z.literal('open_download'), taskId: z.uuid() }).strict(),
+  z.object({ type: z.literal('open_setup') }).strict(),
   z.object({ type: z.literal('get_download_queue') }).strict(),
   z.object({ type: z.literal('get_download_history') }).strict(),
   z.object({ type: z.literal('get_extension_settings') }).strict(),

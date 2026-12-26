@@ -1,5 +1,6 @@
-import type { DownloadHistoryEntry, DownloadKind, ExtensionSettings, HelperMessage } from '@local-downloader/protocol';
-import { currentVideoId } from './page';
+import type { DownloadHistoryEntry, DownloadKind, DownloadQueueTask, ExtensionSettings, HelperMessage, StartDownloadResponse } from '@local-downloader/protocol';
+import { currentVideoId, isMixUrl } from './page';
+import { formatBytes, isActiveStatus, stateFromEvent, stateFromTask, type TaskState } from './task-state';
 import { safeSendRuntimeMessage } from '../../lib/extension-context';
 
 const CARD_SELECTOR = [
@@ -14,12 +15,17 @@ const THUMBNAIL_SELECTOR = [
   'a.yt-lockup-view-model__content-image[href*="/watch?v="]',
   'a.ytLockupViewModelContentImage[href*="/watch?v="]',
 ].join(',');
+// Playlist and mix cards link to their first video; a button there would silently fetch only that one.
+const COLLECTION_SELECTOR = 'yt-collection-thumbnail-view-model, yt-collections-stack';
 const VIDEO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="m16 10 5-3v10l-5-3"/></svg>';
 const AUDIO_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 18V6.5L19 4v11"/><path d="M9 15.5c-3.5-.7-5.5.6-5.5 2.4 0 1.5 1.5 2.5 3.4 2.1 1.3-.3 2.1-1.2 2.1-2.5m10-5c-3.5-.7-5.5.6-5.5 2.4 0 1.5 1.5 2.5 3.4 2.1 1.3-.3 2.1-1.2 2.1-2.5"/></svg>';
 const CHECK_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7"/></svg>';
 
 export class ThumbnailInjector {
-  private readonly taskButtons = new Map<string, HTMLButtonElement>();
+  /** Latest state per download key, so every card of a video, old or new, shows the same progress. */
+  private readonly states = new Map<string, TaskState>();
+  /** Downloads clicked in this tab; only these may raise the setup toast here. */
+  private readonly startedHere = new Set<string>();
   private readonly buttonsByDownload = new Map<string, Set<HTMLButtonElement>>();
   private readonly downloaded = new Set<string>();
 
@@ -28,7 +34,14 @@ export class ThumbnailInjector {
     void safeSendRuntimeMessage<DownloadHistoryEntry[]>({ type: 'get_download_history' }).then((history) => {
       for (const entry of history) this.downloaded.add(this.downloadKey(entry.videoId, entry.kind));
       for (const [key, buttons] of this.buttonsByDownload) {
-        if (this.downloaded.has(key)) for (const button of buttons) this.markDownloaded(button);
+        if (this.downloaded.has(key)) for (const button of buttons) this.render(button);
+      }
+    }).catch(() => undefined);
+    // A reload drops the button state, so pick up downloads that are still running.
+    void safeSendRuntimeMessage<DownloadQueueTask[]>({ type: 'get_download_queue' }).then((queue) => {
+      for (const task of queue) {
+        const key = this.downloadKey(task.videoId, task.kind);
+        if (isActiveStatus(task.status) && !this.states.has(key)) this.setState(key, stateFromTask(task));
       }
     }).catch(() => undefined);
   }
@@ -41,7 +54,9 @@ export class ThumbnailInjector {
     }
     for (const card of root.querySelectorAll<HTMLElement>(CARD_SELECTOR)) {
       const link = this.thumbnailLinkFor(card);
-      const videoId = link === null ? null : currentVideoId(new URL(link.href, window.location.origin).toString());
+      const url = link === null ? null : new URL(link.href, window.location.origin).toString();
+      const isCollection = url !== null && (isMixUrl(url) || card.querySelector(COLLECTION_SELECTOR) !== null);
+      const videoId = url === null || isCollection ? null : currentVideoId(url);
       let existing = card.querySelector<HTMLElement>('[data-local-downloader-thumbnail-actions="true"]');
       // YouTube reuses card elements for other videos; actions bound to the old one must go.
       if (existing !== null && existing.dataset['videoId'] !== videoId) {
@@ -81,31 +96,35 @@ export class ThumbnailInjector {
     button.dataset['kind'] = kind;
     button.dataset['videoId'] = videoId;
     button.dataset['displayTitle'] = title;
-    button.innerHTML = kind === 'video' ? VIDEO_ICON : AUDIO_ICON;
-    button.setAttribute('aria-label', `${title} ${kind === 'video' ? '비디오' : '오디오'} 다운로드`);
-    button.title = kind === 'video' ? '비디오 다운로드' : '오디오 다운로드';
+    const key = this.downloadKey(videoId, kind);
     button.addEventListener('click', (event) => {
       event.preventDefault();
       event.stopPropagation();
-      if (button.dataset['state'] === 'busy') return;
+      if (isActiveStatus(this.states.get(key)?.status)) return;
       const taskId = crypto.randomUUID();
+      this.startedHere.add(taskId);
+      this.setState(key, { taskId, status: 'queued' });
       // The title may render after the link when a card is reused, so read it now.
       const displayTitle = this.titleFor(card);
-      button.dataset['state'] = 'busy';
-      button.innerHTML = kind === 'video' ? VIDEO_ICON : AUDIO_ICON;
-      button.setAttribute('aria-busy', 'true');
-      button.style.setProperty('--ld-progress', '0');
-      this.taskButtons.set(taskId, button);
-      void safeSendRuntimeMessage({
+      void safeSendRuntimeMessage<StartDownloadResponse | undefined>({
         type: 'start_download',
         payload: { taskId, videoId, kind, displayTitle, url: `https://www.youtube.com/watch?v=${videoId}` },
-      }).catch(() => { this.onSetupRequired(); this.fail(button, taskId, 'Downloader setup required'); });
+      }).then((response) => {
+        const existing = response?.existing;
+        if (existing === undefined) return;
+        this.startedHere.delete(taskId);
+        this.startedHere.add(existing.taskId);
+        if (this.states.get(key)?.taskId === taskId) this.setState(key, stateFromTask(existing));
+      }).catch(() => {
+        this.startedHere.delete(taskId);
+        this.onSetupRequired();
+        this.setState(key, { taskId, status: 'failed', error: 'Downloader setup required' });
+      });
     });
-    const key = this.downloadKey(videoId, kind);
     const matchingButtons = this.buttonsByDownload.get(key) ?? new Set<HTMLButtonElement>();
     matchingButtons.add(button);
     this.buttonsByDownload.set(key, matchingButtons);
-    if (this.downloaded.has(key)) this.markDownloaded(button);
+    this.render(button);
     return button;
   }
 
@@ -113,40 +132,63 @@ export class ThumbnailInjector {
     const message = raw as { type?: string; event?: HelperMessage };
     if (message.type !== 'native_event' || message.event === undefined) return;
     const event = message.event;
-    if (event.type === 'error' && event.code === 'NATIVE_UNAVAILABLE') { this.onSetupRequired(); return; }
-    if (!('taskId' in event)) return;
-    if (event.type === 'download_completed') {
-      const key = this.downloadKey(event.videoId, event.kind);
-      this.downloaded.add(key);
-      for (const matchingButton of this.buttonsByDownload.get(key) ?? []) this.markDownloaded(matchingButton);
-      this.taskButtons.delete(event.taskId);
+    if (event.type === 'error' && event.code === 'NATIVE_UNAVAILABLE') {
+      if (this.startedHere.size > 0) this.onSetupRequired();
+      this.startedHere.clear();
+      for (const [key, state] of this.states) {
+        if (isActiveStatus(state.status)) this.setState(key, { taskId: state.taskId, status: 'failed', error: 'Downloader Engine에 연결할 수 없습니다' });
+      }
       return;
     }
-    const button = this.taskButtons.get(event.taskId);
-    if (button === undefined) return;
-    if (event.type === 'download_queued') button.title = `대기열 ${event.position}번째`;
-    if (event.type === 'download_progress') button.style.setProperty('--ld-progress', `${(event.percent ?? 0) / 100}`);
-    if (event.type === 'download_processing') { button.dataset['state'] = 'processing'; button.title = '처리 중'; }
-    if (event.type === 'download_failed') this.fail(button, event.taskId, event.reason);
+    if (!('taskId' in event)) return;
+    if (event.type === 'download_completed' || event.type === 'download_failed') this.startedHere.delete(event.taskId);
+    // Events that name the video also cover downloads started from the watch page or another tab.
+    const key = 'videoId' in event
+      ? this.downloadKey(event.videoId, event.kind)
+      : [...this.states].find(([, state]) => state.taskId === event.taskId)?.[0];
+    if (key === undefined) return;
+    if (event.type === 'download_completed') this.downloaded.add(key);
+    this.setState(key, stateFromEvent(event));
   }
 
-  private fail(button: HTMLButtonElement, taskId: string, reason: string): void {
-    button.dataset['state'] = 'failed';
-    button.title = reason;
-    button.removeAttribute('aria-busy');
-    this.taskButtons.delete(taskId);
+  private setState(key: string, state: TaskState): void {
+    this.states.set(key, state);
+    for (const button of this.buttonsByDownload.get(key) ?? []) this.render(button);
   }
 
-  private markDownloaded(button: HTMLButtonElement): void {
+  private render(button: HTMLButtonElement): void {
     const kind = button.dataset['kind'] as DownloadKind;
-    const title = kind === 'video' ? '비디오' : '오디오';
+    const key = this.downloadKey(button.dataset['videoId'] ?? '', kind);
+    const state = this.states.get(key);
+    const kindLabel = kind === 'video' ? '비디오' : '오디오';
     const displayTitle = button.dataset['displayTitle'] ?? 'YouTube 영상';
-    button.dataset['state'] = 'complete';
-    button.innerHTML = CHECK_ICON;
-    button.title = '이미 다운로드됨 · 다시 다운로드';
-    button.setAttribute('aria-label', `${displayTitle} ${title} 이미 다운로드됨. 다시 다운로드`);
-    button.removeAttribute('aria-busy');
-    button.style.removeProperty('--ld-progress');
+    const busy = isActiveStatus(state?.status);
+    const failed = state?.status === 'failed';
+    const complete = !busy && !failed && this.downloaded.has(key);
+    const indeterminate = state?.status === 'downloading' && state.percent === null;
+
+    if (busy) button.dataset['state'] = state?.status === 'processing' ? 'processing' : 'busy';
+    else if (failed) button.dataset['state'] = 'failed';
+    else if (complete) button.dataset['state'] = 'complete';
+    else delete button.dataset['state'];
+    const icon = complete ? CHECK_ICON : kind === 'video' ? VIDEO_ICON : AUDIO_ICON;
+    // Progress arrives often; leave the icon alone unless it changes.
+    if (button.dataset['icon'] !== (complete ? 'check' : kind)) {
+      button.innerHTML = icon;
+      button.dataset['icon'] = complete ? 'check' : kind;
+    }
+    button.title = state !== undefined && busy ? busyTitle(state)
+      : failed ? state.error ?? '다운로드 실패'
+        : complete ? '이미 다운로드됨 · 다시 다운로드' : `${kindLabel} 다운로드`;
+    button.setAttribute('aria-label', complete
+      ? `${displayTitle} ${kindLabel} 이미 다운로드됨. 다시 다운로드`
+      : `${displayTitle} ${kindLabel} 다운로드`);
+    if (busy) button.setAttribute('aria-busy', 'true');
+    else button.removeAttribute('aria-busy');
+    if (indeterminate) button.dataset['indeterminate'] = 'true';
+    else delete button.dataset['indeterminate'];
+    if (busy) button.style.setProperty('--ld-progress', state?.status === 'processing' ? '1' : `${(state?.percent ?? 0) / 100}`);
+    else button.style.removeProperty('--ld-progress');
   }
 
   private downloadKey(videoId: string, kind: DownloadKind): string {
@@ -189,4 +231,11 @@ export class ThumbnailInjector {
     const title = card.querySelector<HTMLElement>('#video-title, .yt-lockup-metadata-view-model__title, .ytLockupMetadataViewModelTitle, h3');
     return title?.textContent.trim() || 'YouTube 영상';
   }
+}
+
+function busyTitle(state: TaskState): string {
+  if (state.status === 'processing') return '처리 중';
+  if (state.status === 'queued') return state.position === undefined ? '대기 중' : `대기열 ${state.position}번째`;
+  if (state.percent === null) return state.downloadedBytes === undefined ? '다운로드 중' : `${formatBytes(state.downloadedBytes)} 다운로드 중`;
+  return `${Math.round(state.percent ?? 0)}% 다운로드 중`;
 }

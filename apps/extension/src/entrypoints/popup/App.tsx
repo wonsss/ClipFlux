@@ -5,6 +5,7 @@ import {
 } from '@local-downloader/protocol';
 import { saveExtensionSettings, getExtensionSettings } from '../../lib/storage';
 import { hasPublicInstaller, installerUrl } from '../../lib/installer';
+import { formatBytes, isActiveStatus } from '../../features/downloader/task-state';
 import { AudioDownloadIcon, CheckIcon, CloseIcon, OpenFileIcon, VideoDownloadIcon } from '../../features/downloader/icons';
 
 const qualityOptions = [
@@ -20,6 +21,8 @@ export function App() {
   const [notice, setNotice] = useState('');
   const [updateAvailable, setUpdateAvailable] = useState(false);
   const [queue, setQueue] = useState<DownloadQueueTask[]>([]);
+  const [openError, setOpenError] = useState<{ taskId: string; missing: boolean } | null>(null);
+  const openingTask = useRef<string | null>(null);
   const port = useRef<chrome.runtime.Port | null>(null);
 
   useEffect(() => {
@@ -33,6 +36,11 @@ export function App() {
       if (message.type === 'health_result') { setHealth(message.status); setUnavailable(!message.status.ready); }
       if (message.type === 'settings_result') setSettings(message.settings);
       if (message.type === 'update_status') { setUpdateAvailable(message.updateAvailable); setNotice(message.updated ? `yt-dlp updated to ${message.latestVersion ?? ''}` : message.updateAvailable ? `yt-dlp ${message.latestVersion ?? ''} is available` : 'yt-dlp is up to date'); }
+      if (message.type === 'error' && message.requestType === 'open_file' && openingTask.current !== null) {
+        // Shown on the row that was clicked instead of the notice at the bottom of the settings.
+        setOpenError({ taskId: openingTask.current, missing: /ENOENT|no longer exists/.test(message.message) });
+        return;
+      }
       if (message.type === 'error') { if (message.code === 'NATIVE_UNAVAILABLE') setUnavailable(true); setNotice(message.message); }
     });
     nativePort.postMessage({ type: 'health_check' });
@@ -42,6 +50,21 @@ export function App() {
     return () => { chrome.runtime.onMessage.removeListener(browserListener); nativePort.disconnect(); port.current = null; };
   }, []);
 
+  const openTask = (taskId: string): void => {
+    openingTask.current = taskId;
+    setOpenError(null);
+    void chrome.runtime.sendMessage({ type: 'open_download', taskId });
+  };
+  const downloadAgain = (task: DownloadQueueTask): void => {
+    setOpenError(null);
+    void chrome.runtime.sendMessage({
+      type: 'start_download',
+      payload: {
+        taskId: crypto.randomUUID(), videoId: task.videoId, kind: task.kind, url: `https://www.youtube.com/watch?v=${task.videoId}`,
+        ...(task.title === undefined ? {} : { displayTitle: task.title }),
+      },
+    });
+  };
   const save = (next: HelperSettings): void => { setSettings(next); port.current?.postMessage({ type: 'update_settings', settings: next }); };
   const updateExtension = (next: ExtensionSettings): void => { setExtensionSettings(next); void saveExtensionSettings(next); };
   const patch = (mutate: (next: HelperSettings) => void): void => { const next = structuredClone(settings); mutate(next); save(next); };
@@ -51,7 +74,7 @@ export function App() {
   return <main className="popup">
     <header><div><h1>ClipFlux</h1><p className={health?.ready ? 'ready' : 'checking'}><span />{health === null ? 'Checking…' : health.ready ? 'Ready' : 'Setup incomplete'}</p></div></header>
 
-    <Queue tasks={queue} onCancel={(taskId) => { void chrome.runtime.sendMessage({ type: 'cancel_download', taskId }); }} onOpen={(taskId) => { void chrome.runtime.sendMessage({ type: 'open_download', taskId }); }} />
+    <Queue tasks={queue} onCancel={(taskId) => { void chrome.runtime.sendMessage({ type: 'cancel_download', taskId }); }} onCancelAll={() => { void chrome.runtime.sendMessage({ type: 'cancel_all_downloads' }); }} onOpen={openTask} openError={openError} onDownloadAgain={downloadAgain} />
 
     <section><h2>Video</h2><label>Default quality<select value={settings.video.quality} onChange={(event) => patch((next) => { next.video.quality = event.target.value as HelperSettings['video']['quality']; })}>{qualityOptions.map(([value, text]) => <option key={value} value={value}>{text}</option>)}</select></label><label>Container<select value={settings.video.container} onChange={() => undefined}><option value="mp4">MP4</option></select></label></section>
 
@@ -69,22 +92,38 @@ function Switch({ checked, onChange }: { checked: boolean; onChange: (checked: b
 function Check({ label, checked, disabled = false, onChange }: { label: string; checked: boolean; disabled?: boolean; onChange: (checked: boolean) => void }) { return <label className="check"><input type="checkbox" checked={checked} disabled={disabled} onChange={(event) => onChange(event.target.checked)} /><span>{label}</span></label>; }
 function Runtime({ label, component }: { label: string; component: RuntimeStatus['ytDlp'] | undefined }) { return <div className="runtime"><span>{label}</span><span title={component?.version}>{component?.installed ? <CheckIcon /> : '—'}</span></div>; }
 
-function Queue({ tasks, onCancel, onOpen }: { tasks: DownloadQueueTask[]; onCancel: (taskId: string) => void; onOpen: (taskId: string) => void }) {
-  const visible = tasks.slice(0, 6);
-  const active = tasks.filter((task) => ['queued', 'downloading', 'processing'].includes(task.status)).length;
+type OpenError = { taskId: string; missing: boolean } | null;
+
+function Queue({ tasks, onCancel, onCancelAll, onOpen, openError, onDownloadAgain }: { tasks: DownloadQueueTask[]; onCancel: (taskId: string) => void; onCancelAll: () => void; onOpen: (taskId: string) => void; openError: OpenError; onDownloadAgain: (task: DownloadQueueTask) => void }) {
+  const active = tasks.filter((task) => isActiveStatus(task.status)).length;
   return <section className="queue-section">
-    <div className="section-heading"><h2>Downloads</h2>{active > 0 && <span>{active} active</span>}</div>
-    {visible.length === 0 ? <div className="queue-empty"><VideoDownloadIcon /><p>다운로드를 시작하면 진행 상황이 여기에 표시됩니다.</p></div> : <div className="queue-list">{visible.map((task) => <QueueRow key={task.taskId} task={task} onCancel={onCancel} onOpen={onOpen} />)}</div>}
+    <div className="section-heading"><h2>Downloads</h2>{active > 0 && <span>{active} active</span>}{active > 1 && <CancelAllButton onConfirm={onCancelAll} />}</div>
+    {tasks.length === 0 ? <div className="queue-empty"><VideoDownloadIcon /><p>다운로드를 시작하면 진행 상황이 여기에 표시됩니다.</p></div> : <div className="queue-list">{tasks.map((task) => <div key={task.taskId}>
+      <QueueRow task={task} onCancel={onCancel} onOpen={onOpen} />
+      {openError?.taskId === task.taskId && <div className="queue-error" role="alert"><span>{openError.missing ? '파일을 찾을 수 없습니다. 옮겼거나 지웠을 수 있습니다.' : '파일을 열 수 없습니다.'}</span>{openError.missing && <button type="button" onClick={() => onDownloadAgain(task)}>다시 받기</button>}</div>}
+    </div>)}</div>}
   </section>;
 }
 
+// Cancelled downloads restart from zero, so ask for a second click.
+function CancelAllButton({ onConfirm }: { onConfirm: () => void }) {
+  const [armed, setArmed] = useState(false);
+  useEffect(() => {
+    if (!armed) return undefined;
+    const timer = setTimeout(() => setArmed(false), 3000);
+    return () => clearTimeout(timer);
+  }, [armed]);
+  return <button type="button" className="cancel-all" onClick={() => { if (armed) onConfirm(); setArmed(!armed); }}>{armed ? '한 번 더 누르면 모두 취소' : '모두 취소'}</button>;
+}
+
 function QueueRow({ task, onCancel, onOpen }: { task: DownloadQueueTask; onCancel: (taskId: string) => void; onOpen: (taskId: string) => void }) {
-  const active = ['queued', 'downloading', 'processing'].includes(task.status);
+  const active = isActiveStatus(task.status);
+  const indeterminate = task.status === 'downloading' && task.progress === null;
   const progress = task.status === 'completed' || task.status === 'processing' ? 100 : task.progress ?? 0;
-  const status = task.status === 'queued' ? `대기열 ${task.queuePosition ?? '—'}번째` : task.status === 'downloading' ? `${Math.round(task.progress ?? 0)}% 다운로드 중` : task.status === 'processing' ? '파일 처리 중' : task.status === 'completed' ? '완료 · 클릭하여 열기' : task.error ?? '실패';
+  const status = task.status === 'queued' ? `대기열 ${task.queuePosition ?? '—'}번째` : indeterminate ? (task.downloadedBytes === undefined ? '다운로드 중' : `${formatBytes(task.downloadedBytes)} 다운로드 중`) : task.status === 'downloading' ? `${Math.round(task.progress ?? 0)}% 다운로드 중` : task.status === 'processing' ? '파일 처리 중' : task.status === 'completed' ? '완료 · 클릭하여 열기' : task.error ?? '실패';
   const content = <>
     <div className="queue-kind">{task.status === 'completed' ? <CheckIcon /> : task.kind === 'video' ? <VideoDownloadIcon /> : <AudioDownloadIcon />}</div>
-    <div className="queue-copy"><strong title={task.title ?? task.videoId}>{task.title ?? `YouTube · ${task.videoId}`}</strong><span>{task.kind === 'video' ? 'Video' : 'Audio'} · {status}</span>{active && <div className="queue-progress" aria-label={status}><i style={{ transform: `scaleX(${progress / 100})` }} /></div>}</div>
+    <div className="queue-copy"><strong title={task.title ?? task.videoId}>{task.title ?? `YouTube · ${task.videoId}`}</strong><span>{task.kind === 'video' ? 'Video' : 'Audio'} · {status}</span>{active && <div className="queue-progress" aria-label={status}><i className={indeterminate ? 'indeterminate' : undefined} style={indeterminate ? undefined : { transform: `scaleX(${progress / 100})` }} /></div>}</div>
     {task.status === 'completed' ? <OpenFileIcon className="queue-open-icon" /> : active ? <button className="icon-button" type="button" aria-label="다운로드 취소" title="다운로드 취소" onClick={() => onCancel(task.taskId)}><CloseIcon /></button> : <span />}
   </>;
   if (task.status === 'completed' && task.finalFilePath !== undefined) return <button type="button" className={`queue-row queue-row-button queue-row--${task.status}`} title={`${task.fileName ?? task.title ?? '다운로드 파일'} 열기`} onClick={() => onOpen(task.taskId)}>{content}</button>;

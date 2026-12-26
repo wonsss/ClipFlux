@@ -67,6 +67,76 @@ describe('ThumbnailInjector', () => {
     expect(document.querySelector('.ld-thumbnail-actions')).toBeNull();
   });
 
+  const taskId = '00000000-0000-4000-8000-000000000009';
+  const settings = { enabled: true, showVideoButton: true, showAudioButton: true };
+  const videoButton = () => document.querySelector<HTMLButtonElement>('[data-kind="video"]');
+  const emit = (event: unknown) => runtimeListener?.({ type: 'native_event', event });
+  const startCount = () => sendMessage.mock.calls.filter(([message]) => (message as { type?: string }).type === 'start_download').length;
+
+  it('restores a running download from the background queue', async () => {
+    sendMessage.mockImplementation((message) => Promise.resolve(
+      (message as { type?: string }).type === 'get_download_queue'
+        ? [{ taskId, videoId: 'dQw4w9WgXcQ', kind: 'video', status: 'downloading', progress: 40, createdAt: 1 }]
+        : [],
+    ));
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    await vi.waitFor(() => expect(videoButton()?.dataset['state']).toBe('busy'));
+    expect(videoButton()?.title).toBe('40% 다운로드 중');
+    videoButton()?.click();
+    expect(startCount()).toBe(0);
+  });
+
+  it('ignores clicks while processing and follows downloads started elsewhere', () => {
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    emit({ type: 'download_started', taskId, kind: 'video', videoId: 'dQw4w9WgXcQ' });
+    expect(videoButton()?.dataset['state']).toBe('busy');
+    emit({ type: 'download_processing', taskId });
+    videoButton()?.click();
+    expect(videoButton()?.dataset['state']).toBe('processing');
+    expect(startCount()).toBe(0);
+  });
+
+  it('attaches to the existing task instead of failing', async () => {
+    sendMessage.mockImplementation((message) => Promise.resolve(
+      (message as { type?: string }).type === 'start_download'
+        ? { accepted: true, existing: { taskId, videoId: 'dQw4w9WgXcQ', kind: 'video', status: 'downloading', progress: 10, createdAt: 1 } }
+        : [],
+    ));
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    videoButton()?.click();
+    await vi.waitFor(() => expect(videoButton()?.title).toBe('10% 다운로드 중'));
+    emit({ type: 'download_progress', taskId, percent: 55, downloadedBytes: 1, totalBytes: 2, speedBytesPerSecond: 1, etaSeconds: 1 });
+    expect(videoButton()?.title).toBe('55% 다운로드 중');
+  });
+
+  it('asks for setup only in the tab that started a download', () => {
+    const onSetupRequired = vi.fn();
+    new ThumbnailInjector(onSetupRequired).inject(settings);
+    emit({ type: 'error', code: 'NATIVE_UNAVAILABLE', message: 'x' });
+    expect(onSetupRequired).not.toHaveBeenCalled();
+    videoButton()?.click();
+    emit({ type: 'error', code: 'NATIVE_UNAVAILABLE', message: 'x' });
+    expect(onSetupRequired).toHaveBeenCalledOnce();
+    expect(videoButton()?.dataset['state']).toBe('failed');
+  });
+
+  it('shows downloaded size when the total is unknown', () => {
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    emit({ type: 'download_started', taskId, kind: 'video', videoId: 'dQw4w9WgXcQ' });
+    emit({ type: 'download_progress', taskId, percent: null, downloadedBytes: 12_000_000, totalBytes: null, speedBytesPerSecond: 1, etaSeconds: null });
+    expect(videoButton()?.title).toBe('12 MB 다운로드 중');
+    expect(videoButton()?.dataset['indeterminate']).toBe('true');
+  });
+
+  it('skips mix and playlist cards but keeps single videos opened from a list', () => {
+    const card = (href: string, inner = '') => `<yt-lockup-view-model><a class="ytLockupViewModelContentImage" href="${href}">${inner}<yt-thumbnail-view-model></yt-thumbnail-view-model></a></yt-lockup-view-model>`;
+    document.body.innerHTML = card('https://www.youtube.com/watch?v=aaaaaaaaaaa&list=RDaaaaaaaaaaa&start_radio=1')
+      + card('https://www.youtube.com/watch?v=bbbbbbbbbbb&list=PLx', '<yt-collections-stack></yt-collections-stack>')
+      + card('https://www.youtube.com/watch?v=ccccccccccc&list=PLx');
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    expect([...document.querySelectorAll<HTMLElement>('.ld-thumbnail-actions')].map((node) => node.dataset['videoId'])).toEqual(['ccccccccccc']);
+  });
+
   it('hides existing card actions and skips injection while disabled', () => {
     const injector = new ThumbnailInjector(vi.fn());
     injector.inject({ enabled: true, showVideoButton: true, showAudioButton: true });

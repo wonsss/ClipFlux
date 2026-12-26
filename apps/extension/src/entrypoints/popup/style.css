@@ -31,7 +31,8 @@ section { margin-top: 16px; padding: 16px 0 2px; border-top: 1px solid var(--lin
 h2 { margin: 0 0 11px; color: var(--muted); font-size: 11px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
 .section-heading { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 10px; }
 .section-heading h2 { margin: 0; }
-.section-heading > span { color: var(--accent); font-size: 11px; font-weight: 700; }
+.section-heading { gap: 10px; }
+.section-heading > span { margin-left: auto; color: var(--accent); font-size: 11px; font-weight: 700; }
 label:not(.check) { display: grid; grid-template-columns: 1fr 176px; align-items: center; gap: 10px; margin: 9px 0; font-size: 13px; }
 select, button, .primary { min-height: 34px; border: 1px solid #d5d5d5; border-radius: 8px; background: var(--bg); color: inherit; padding: 7px 10px; }
 button, .primary { cursor: pointer; text-align: center; text-decoration: none; transition: background-color 130ms ease-out, transform 130ms ease-out; }
@@ -67,7 +68,10 @@ summary { border-radius: 4px; cursor: pointer; }
 .toggle-options--disabled .check { cursor: not-allowed; }
 .toggle-options--disabled input { cursor: not-allowed; }
 .queue-section { padding-top: 14px; }
-.queue-list { display: grid; gap: 2px; }
+.queue-list { display: grid; gap: 2px; max-height: 342px; overflow-y: auto; scrollbar-width: thin; }
+.cancel-all { min-height: 24px; padding: 2px 8px; font-size: 11px; }
+.queue-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 8px 44px; color: var(--danger); font-size: 11px; line-height: 1.4; }
+.queue-error button { flex: none; min-height: 26px; padding: 3px 8px; color: var(--text); }
 .queue-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) 32px; align-items: center; gap: 10px; min-height: 52px; padding: 7px 4px; border-radius: 10px; }
 .queue-row:hover { background: var(--surface); }
 .queue-row-button { width: 100%; min-height: 52px; padding: 7px 4px; border: 0; border-radius: 10px; background: transparent; color: inherit; font: inherit; text-align: left; }
@@ -84,6 +88,8 @@ summary { border-radius: 4px; cursor: pointer; }
 .queue-copy span { color: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
 .queue-progress { height: 3px; margin-top: 7px; overflow: hidden; border-radius: 2px; background: var(--line); }
 .queue-progress i { display: block; width: 100%; height: 100%; border-radius: inherit; background: var(--accent); transform-origin: left; transition: transform 220ms cubic-bezier(.2, .8, .2, 1); }
+@keyframes queue-indeterminate { from { transform: translateX(-100%) scaleX(.4); } to { transform: translateX(100%) scaleX(.4); } }
+.queue-progress i.indeterminate { animation: queue-indeterminate 1.3s ease-in-out infinite; }
 .icon-button { display: grid; place-items: center; width: 30px; min-height: 30px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--muted); }
 .icon-button:hover { background: var(--surface-hover); color: var(--text); }
 .queue-empty { display: flex; align-items: center; gap: 10px; padding: 9px 4px 5px; color: var(--muted); }
@@ -102,4 +108,4 @@ summary { border-radius: 4px; cursor: pointer; }
   select, button, .primary { border-color: #515151; }
   ::selection { background: #004a77; color: #c2e7ff; }
 }
-@media (prefers-reduced-motion: reduce) { button, .primary, .queue-progress i { transition: none; } }
+@media (prefers-reduced-motion: reduce) { button, .primary, .queue-progress i { transition: none; } .queue-progress i.indeterminate { animation: none; opacity: .5; } }

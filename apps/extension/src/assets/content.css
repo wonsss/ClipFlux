@@ -48,6 +48,8 @@ html[dark] {
   transform-origin: left;
   transition: transform 220ms cubic-bezier(.2, .8, .2, 1);
 }
+@keyframes ld-indeterminate { from { transform: translateX(-100%) scaleX(.4); } to { transform: translateX(100%) scaleX(.4); } }
+.ld-button[data-indeterminate="true"]::after, .ld-thumbnail-button[data-indeterminate="true"]::after { animation: ld-indeterminate 1.3s ease-in-out infinite; }
 .ld-button svg, .ld-thumbnail-button svg { width: 19px; height: 19px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
 .ld-button:hover:not(:disabled) { background: var(--ld-surface-hover); }
 .ld-button:active:not(:disabled) { transform: scale(.97); }
@@ -105,4 +107,4 @@ html[dark] {
 .ld-toast button { border: 0; background: transparent; color: #8ab4f8; font-weight: 700; cursor: pointer; }
 
 @media (max-width: 720px) { .ld-button { min-width: 40px; padding: 0 11px; } .ld-button span { display: none; } }
-@media (prefers-reduced-motion: reduce) { .ld-button, .ld-button::after, .ld-thumbnail-button, .ld-thumbnail-button::after { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .ld-button, .ld-button::after, .ld-thumbnail-button, .ld-thumbnail-button::after { transition: none; } .ld-button[data-indeterminate="true"]::after, .ld-thumbnail-button[data-indeterminate="true"]::after { animation: none; transform: none; opacity: .5; } }

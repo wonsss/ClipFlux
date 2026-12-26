@@ -1,35 +1,53 @@
-import type { DownloadQueueTask, HelperMessage } from '@local-downloader/protocol';
+import { DOWNLOAD_CANCELLED_REASON, type DownloadQueueTask, type HelperMessage } from '@local-downloader/protocol';
 
 const ACTIVE_STATUSES = new Set<DownloadQueueTask['status']>(['queued', 'downloading', 'processing']);
 
+export type ToolbarState = { active: boolean; completedCount: number; failedCount: number };
+
 export class ToolbarStatus {
   private completedCount = 0;
+  private failedCount = 0;
 
   public apply(event: HelperMessage): void {
     if (event.type === 'download_completed') this.completedCount += 1;
+    if (event.type === 'download_failed' && event.reason !== DOWNLOAD_CANCELLED_REASON) this.failedCount += 1;
   }
 
-  public resetCompletedCount(): void {
+  public addFailures(count: number): void {
+    this.failedCount += count;
+  }
+
+  public reset(): void {
     this.completedCount = 0;
+    this.failedCount = 0;
   }
 
-  public snapshot(tasks: DownloadQueueTask[]): { active: boolean; completedCount: number } {
+  public snapshot(tasks: DownloadQueueTask[]): ToolbarState {
     return {
       active: tasks.some((task) => ACTIVE_STATUSES.has(task.status)),
       completedCount: this.completedCount,
+      failedCount: this.failedCount,
     };
   }
 }
 
-export async function renderToolbarStatus(state: { active: boolean; completedCount: number }): Promise<void> {
+export async function renderToolbarStatus(state: ToolbarState): Promise<void> {
   const icon = Object.fromEntries([16, 32].map((size) => [size, drawIcon(size, state.active)]));
-  const badge = state.completedCount === 0 ? '' : state.completedCount > 99 ? '99+' : String(state.completedCount);
+  // Failures need attention, so they take the badge over completions.
+  const count = state.failedCount > 0 ? state.failedCount : state.completedCount;
+  const badge = count === 0 ? '' : count > 99 ? '99+' : String(count);
+  const title = [
+    'ClipFlux',
+    ...(state.active ? ['다운로드 중'] : []),
+    ...(state.failedCount > 0 ? [`실패 ${state.failedCount}건`] : []),
+    ...(state.completedCount > 0 ? [`완료 ${state.completedCount}건`] : []),
+  ].join(' · ');
   await Promise.all([
     chrome.action.setIcon({ imageData: icon }),
     chrome.action.setBadgeText({ text: badge }),
-    chrome.action.setBadgeBackgroundColor({ color: '#137333' }),
+    chrome.action.setBadgeBackgroundColor({ color: state.failedCount > 0 ? '#b3261e' : '#137333' }),
     chrome.action.setBadgeTextColor({ color: '#ffffff' }),
-    chrome.action.setTitle({ title: state.active ? 'ClipFlux · 다운로드 중' : 'ClipFlux' }),
+    chrome.action.setTitle({ title }),
   ]);
 }
 

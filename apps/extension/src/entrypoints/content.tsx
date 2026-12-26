@@ -3,7 +3,6 @@ import { createRoot, type Root } from 'react-dom/client';
 import type { ExtensionSettings } from '@local-downloader/protocol';
 import { Controls } from '../features/downloader/Controls';
 import { currentVideoId, ensureControlsMount, findControlAnchor } from '../features/downloader/page';
-import { installerUrl } from '../lib/installer';
 import { ThumbnailInjector } from '../features/downloader/thumbnail-injector';
 import { safeSendRuntimeMessage } from '../lib/extension-context';
 import '../assets/content.css';
@@ -26,7 +25,9 @@ export default defineContentScript({
       toast.dataset['localDownloaderToast'] = 'true';
       toast.className = 'ld-toast';
       toast.innerHTML = '<span>Downloader setup required</span><button type="button">Install Downloader</button>';
-      toast.querySelector('button')?.addEventListener('click', () => window.open(installerUrl(), '_blank', 'noopener'));
+      toast.querySelector('button')?.addEventListener('click', () => {
+        void safeSendRuntimeMessage({ type: 'open_setup' }).then(() => toast.remove()).catch(() => { toast.textContent = 'ClipFlux was updated. Reload this page to continue.'; });
+      });
       document.body.append(toast);
       setTimeout(() => toast.remove(), 12000);
     };

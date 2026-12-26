@@ -2,7 +2,7 @@ import { mkdir, rm } from 'node:fs/promises';
 import { basename } from 'node:path';
 import { spawn, type ChildProcessByStdio } from 'node:child_process';
 import type { Readable } from 'node:stream';
-import type { HelperMessage, HelperSettings, StartDownloadPayload } from '@local-downloader/protocol';
+import { DOWNLOAD_CANCELLED_REASON, type HelperMessage, type HelperSettings, type StartDownloadPayload } from '@local-downloader/protocol';
 import type { RuntimePaths } from '../runtime/paths';
 import type { RuntimeManager } from '../runtime/runtime-manager';
 import { buildDownloadCommand, type DownloadCommand } from './command-builder';
@@ -132,7 +132,7 @@ export class DownloadRunner {
     signal: NodeJS.Signals | null,
   ): Promise<void> {
     if (signal !== null) {
-      sink({ type: 'download_failed', taskId: request.taskId, reason: 'Download cancelled' });
+      sink({ type: 'download_failed', taskId: request.taskId, reason: DOWNLOAD_CANCELLED_REASON });
       return;
     }
     const staged = reportedPath !== undefined && (await pathExists(reportedPath))
@@ -172,7 +172,7 @@ export class DownloadRunner {
       sink({ type: 'download_completed', taskId: request.taskId, kind: request.kind, videoId: request.videoId, finalFilePath, fileName: basename(finalFilePath) });
     } catch (error) {
       if (error instanceof PostprocessCancelledError || this.cancellations.has(request.taskId)) {
-        sink({ type: 'download_failed', taskId: request.taskId, reason: 'Download cancelled' });
+        sink({ type: 'download_failed', taskId: request.taskId, reason: DOWNLOAD_CANCELLED_REASON });
       } else {
         sink({ type: 'download_failed', taskId: request.taskId, reason: friendlyError(error instanceof Error ? error.message : errorTail) });
       }
@@ -183,7 +183,7 @@ export class DownloadRunner {
     const pendingIndex = this.pending.findIndex((task) => task.request.taskId === taskId);
     if (pendingIndex >= 0) {
       const [task] = this.pending.splice(pendingIndex, 1);
-      if (task !== undefined) task.sink({ type: 'download_failed', taskId, reason: 'Download cancelled' });
+      if (task !== undefined) task.sink({ type: 'download_failed', taskId, reason: DOWNLOAD_CANCELLED_REASON });
       this.emitQueuePositions();
       return true;
     }
@@ -198,7 +198,7 @@ export class DownloadRunner {
 
   public stopAll(): void {
     for (const child of this.tasks.values()) child.kill('SIGTERM');
-    for (const task of this.pending.splice(0)) task.sink({ type: 'download_failed', taskId: task.request.taskId, reason: 'Download cancelled' });
+    for (const task of this.pending.splice(0)) task.sink({ type: 'download_failed', taskId: task.request.taskId, reason: DOWNLOAD_CANCELLED_REASON });
   }
 }
 

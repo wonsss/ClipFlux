@@ -1,4 +1,4 @@
-import type { BrowserStartDownloadPayload, DownloadQueueTask, HelperMessage, StartDownloadPayload } from '@local-downloader/protocol';
+import type { BrowserStartDownloadPayload, DownloadKind, DownloadQueueTask, HelperMessage, StartDownloadPayload } from '@local-downloader/protocol';
 
 const TERMINAL = new Set<DownloadQueueTask['status']>(['completed', 'failed']);
 
@@ -25,7 +25,7 @@ export class DownloadQueueStore {
     if (task === undefined) return;
     if (event.type === 'download_queued') this.tasks.set(event.taskId, { ...task, status: 'queued', queuePosition: event.position });
     if (event.type === 'download_started') this.tasks.set(event.taskId, withoutPosition({ ...task, status: 'downloading', progress: 0 }));
-    if (event.type === 'download_progress') this.tasks.set(event.taskId, { ...task, status: 'downloading', progress: event.percent });
+    if (event.type === 'download_progress') this.tasks.set(event.taskId, { ...task, status: 'downloading', progress: event.percent, ...(event.downloadedBytes === null ? {} : { downloadedBytes: event.downloadedBytes }) });
     if (event.type === 'download_processing') this.tasks.set(event.taskId, withoutPosition({ ...task, status: 'processing', progress: 100 }));
     if (event.type === 'download_completed') this.tasks.set(event.taskId, withoutPosition({
       ...task,
@@ -46,10 +46,24 @@ export class DownloadQueueStore {
     });
   }
 
-  public failActive(reason: string): void {
+  public findActive(videoId: string, kind: DownloadKind): DownloadQueueTask | undefined {
+    return [...this.tasks.values()].find((task) => task.videoId === videoId && task.kind === kind && !TERMINAL.has(task.status));
+  }
+
+  /** Active task ids with queued ones first, so cancelling in order never promotes a queued task. */
+  public activeTaskIds(): string[] {
+    return this.snapshot().filter((task) => !TERMINAL.has(task.status)).map((task) => task.taskId).reverse();
+  }
+
+  /** Fails every active task and returns how many there were. */
+  public failActive(reason: string): number {
+    let failed = 0;
     for (const [taskId, task] of this.tasks) {
-      if (!TERMINAL.has(task.status)) this.tasks.set(taskId, withoutPosition({ ...task, status: 'failed', error: reason }));
+      if (TERMINAL.has(task.status)) continue;
+      this.tasks.set(taskId, withoutPosition({ ...task, status: 'failed', error: reason }));
+      failed += 1;
     }
+    return failed;
   }
 
   public completedFile(taskId: string): string | undefined {

@@ -28,4 +28,19 @@ describe('DownloadQueueStore', () => {
     expect(store.completedFile(taskId)).toBe('/tmp/completed.mp4');
     expect(store.snapshot()[0]).toMatchObject({ finalFilePath: '/tmp/completed.mp4', fileName: 'completed.mp4' });
   });
+
+  it('finds active duplicates and lists queued tasks first for cancelling', () => {
+    const store = new DownloadQueueStore();
+    const first = '00000000-0000-4000-8000-000000000004';
+    const second = '00000000-0000-4000-8000-000000000005';
+    store.add(task(first, 'ccccccccccc', 'Running'), 1);
+    store.add(task(second, 'ddddddddddd', 'Waiting'), 2);
+    store.apply({ type: 'download_started', taskId: first, kind: 'video', videoId: 'ccccccccccc' });
+
+    expect(store.findActive('ccccccccccc', 'video')?.taskId).toBe(first);
+    expect(store.findActive('ccccccccccc', 'audio')).toBeUndefined();
+    expect(store.activeTaskIds()).toEqual([second, first]);
+    expect(store.failActive('offline')).toBe(2);
+    expect(store.findActive('ccccccccccc', 'video')).toBeUndefined();
+  });
 });

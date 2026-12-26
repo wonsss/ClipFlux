@@ -9,6 +9,14 @@ export function currentVideoId(url = window.location.href): string | null {
   } catch { return null; }
 }
 
+/** Mixes are endless playlists whose card links to the first video with an RD list id. */
+export function isMixUrl(url: string): boolean {
+  try {
+    const { searchParams } = new URL(url);
+    return searchParams.has('start_radio') || (searchParams.get('list')?.startsWith('RD') ?? false);
+  } catch { return false; }
+}
+
 export function findControlAnchor(root: ParentNode = document): Element | null {
   const selectors = [
     'ytd-watch-metadata #actions-inner',

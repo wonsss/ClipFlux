@@ -23,10 +23,17 @@ export const DownloadQueueTaskSchema = DownloadTaskSchema.extend({
   queuePosition: z.number().int().positive().optional(),
   createdAt: z.number().int().nonnegative(),
   progress: z.number().min(0).max(100).nullable().optional(),
+  downloadedBytes: z.number().nonnegative().optional(),
   finalFilePath: z.string().optional(),
   fileName: z.string().optional(),
 }).strict();
 export type DownloadQueueTask = z.infer<typeof DownloadQueueTaskSchema>;
+
+/** Failure reason the helper reports when the user cancelled the download. */
+export const DOWNLOAD_CANCELLED_REASON = 'Download cancelled';
+
+/** Reply to start_download; existing is set when the same download is already active. */
+export type StartDownloadResponse = { accepted: boolean; existing?: DownloadQueueTask };
 
 export const DownloadHistoryEntrySchema = z.object({
   videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
