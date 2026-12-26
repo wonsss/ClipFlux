@@ -86,4 +86,27 @@ process.exitCode = 1;
     expect(last.type).toBe('download_failed');
     expect(await readFile(saved, 'utf8')).toBe('good copy');
   });
+
+  it('honours a cancellation that arrives before yt-dlp is spawned', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'local-downloader-early-cancel-test-'));
+    const paths = createRuntimePaths(directory);
+    await mkdir(paths.runtimeDirectory, { recursive: true });
+    await writeFile(paths.ytDlp, `#!${process.execPath}\n`);
+    await chmod(paths.ytDlp, 0o755);
+    const runner = new DownloadRunner(new RuntimeManager(paths, false, []));
+    const settings = structuredClone(DEFAULT_HELPER_SETTINGS);
+    settings.output.baseDirectory = directory;
+    const request: StartDownloadPayload = { taskId: '00000000-0000-4000-8000-000000000004', url: 'https://www.youtube.com/watch?v=dQw4w9WgXcQ', videoId: 'dQw4w9WgXcQ', kind: 'video' };
+    const events: HelperMessage[] = [];
+    await new Promise<void>((resolve, reject) => {
+      runner.start(request, settings, (event) => {
+        events.push(event);
+        if (event.type === 'download_failed') resolve();
+        if (event.type === 'download_completed') reject(new Error('Download was not cancelled'));
+      }).catch(reject);
+      expect(runner.cancel(request.taskId)).toBe(true);
+    });
+    expect(events.some((event) => event.type === 'download_started')).toBe(false);
+    expect(events.at(-1)).toMatchObject({ reason: 'Download cancelled' });
+  });
 });

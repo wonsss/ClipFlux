@@ -3,7 +3,7 @@ import { ExtensionMessageSchema } from '@local-downloader/protocol';
 import type { ConfigStore } from '../config/config-store';
 import type { DownloadRunner } from '../downloader/download-runner';
 import { chooseDirectory } from '../macos/directory-picker';
-import { openDownloadedFile } from '../macos/open-file';
+import { DownloadedFileMissingError, openDownloadedFile, revealDownloadedFile } from '../macos/open-file';
 import type { RuntimeManager } from '../runtime/runtime-manager';
 import type { YtDlpUpdater } from '../updater/ytdlp-updater';
 
@@ -54,7 +54,14 @@ export async function handleNativeMessage(
         if (!dependencies.runner.cancel(message.taskId)) throw new Error('Download task was not found');
         return;
       case 'open_file':
-        await openDownloadedFile(message.path);
+      case 'reveal_file':
+        try {
+          await (message.type === 'open_file' ? openDownloadedFile(message.path) : revealDownloadedFile(message.path));
+          send({ type: 'file_result', requestId: message.requestId, ok: true, missing: false });
+        } catch (error) {
+          process.stderr.write(`[helper] ${message.type}: ${error instanceof Error ? error.message : 'unknown'}\n`);
+          send({ type: 'file_result', requestId: message.requestId, ok: false, missing: error instanceof DownloadedFileMissingError });
+        }
         return;
       case 'check_for_updates': {
         const status = await dependencies.runtime.status();

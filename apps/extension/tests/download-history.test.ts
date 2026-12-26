@@ -10,9 +10,9 @@ describe('DownloadHistoryStore', () => {
     };
     const history = new DownloadHistoryStore(storage);
 
-    await history.record('dQw4w9WgXcQ', 'video', 10);
-    await history.record('dQw4w9WgXcQ', 'audio', 20);
-    await history.record('dQw4w9WgXcQ', 'video', 30);
+    await history.record({ videoId: 'dQw4w9WgXcQ', kind: 'video', completedAt: 10 });
+    await history.record({ videoId: 'dQw4w9WgXcQ', kind: 'audio', completedAt: 20 });
+    await history.record({ videoId: 'dQw4w9WgXcQ', kind: 'video', completedAt: 30 });
 
     expect(await history.snapshot()).toEqual([
       { videoId: 'dQw4w9WgXcQ', kind: 'video', completedAt: 30 },

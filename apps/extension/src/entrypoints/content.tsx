@@ -16,7 +16,7 @@ export default defineContentScript({
     let renderedVideoId: string | null = null;
     let contextInvalidated = false;
     const observerRef: { current?: MutationObserver } = {};
-    let settings: ExtensionSettings = { enabled: true, showVideoButton: true, showAudioButton: true };
+    let settings: ExtensionSettings = { enabled: true, showVideoButton: true, showAudioButton: true, notifyOnComplete: true };
     let scheduled = false;
 
     const setupToast = (): void => {

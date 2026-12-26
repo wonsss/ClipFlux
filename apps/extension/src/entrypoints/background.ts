@@ -5,21 +5,30 @@ import { NativeClient } from '../lib/native-client';
 import { DownloadQueueStore } from '../features/downloader/queue-store';
 import { renderToolbarStatus, ToolbarStatus } from '../features/downloader/toolbar-status';
 import { DownloadHistoryStore } from '../features/downloader/download-history';
+import { FileActions } from '../features/downloader/file-actions';
+import { notifyCompleted, parseNotificationId } from '../features/downloader/notifications';
 
 export default defineBackground(() => {
   const native = new NativeClient();
   const queue = new DownloadQueueStore();
   const toolbar = new ToolbarStatus();
   const history = new DownloadHistoryStore();
+  const files = new FileActions(history, (message) => native.send(message));
   let openPopups = 0;
   const refreshToolbar = (): void => { void renderToolbarStatus(toolbar.snapshot(queue.snapshot())).catch(() => undefined); };
   refreshToolbar();
   const broadcast = (event: HelperMessage): void => {
     if (event.type === 'error' && event.code === 'NATIVE_UNAVAILABLE') toolbar.addFailures(queue.failActive('Downloader Engine에 연결할 수 없습니다'));
+    files.apply(event);
     queue.apply(event);
     toolbar.apply(event);
     if (openPopups > 0) toolbar.reset();
-    if (event.type === 'download_completed') void history.record(event.videoId, event.kind).catch(() => undefined);
+    if (event.type === 'download_completed') {
+      const title = queue.title(event.taskId) ?? event.fileName;
+      void history.record({ videoId: event.videoId, kind: event.kind, completedAt: Date.now(), title, filePath: event.finalFilePath }).catch(() => undefined);
+      // The popup already shows the result while it is open.
+      if (openPopups === 0) void getExtensionSettings().then((settings) => settings.notifyOnComplete ? notifyCompleted(event.videoId, event.kind, title) : undefined).catch(() => undefined);
+    }
     refreshToolbar();
     void chrome.runtime.sendMessage({ type: 'native_event', event }).catch(() => undefined);
     void chrome.tabs.query({ url: 'https://www.youtube.com/*' }).then((tabs) => {
@@ -27,6 +36,15 @@ export default defineBackground(() => {
     });
   };
   native.subscribe(broadcast);
+
+  const revealFromNotification = (id: string): void => {
+    const download = parseNotificationId(id);
+    if (download === null) return;
+    void chrome.notifications.clear(id);
+    void files.run(download.videoId, download.kind, true);
+  };
+  chrome.notifications.onClicked.addListener(revealFromNotification);
+  chrome.notifications.onButtonClicked.addListener(revealFromNotification);
 
   chrome.runtime.onMessage.addListener((raw: unknown, _sender, sendResponse) => {
     const parsed = BrowserMessageSchema.safeParse(raw);
@@ -71,14 +89,8 @@ export default defineBackground(() => {
       return false;
     }
     if (parsed.data.type === 'open_download') {
-      const path = queue.completedFile(parsed.data.taskId);
-      if (path === undefined) {
-        sendResponse({ accepted: false });
-        return false;
-      }
-      native.send({ type: 'open_file', path });
-      sendResponse({ accepted: true });
-      return false;
+      void files.run(parsed.data.videoId, parsed.data.kind, parsed.data.reveal).then(sendResponse);
+      return true;
     }
     return false;
   });

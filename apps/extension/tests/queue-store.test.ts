@@ -25,7 +25,6 @@ describe('DownloadQueueStore', () => {
     store.add(task(taskId, 'bbbbbbbbbbb', 'Completed'), 3);
     store.apply({ type: 'download_completed', taskId, kind: 'video', videoId: 'bbbbbbbbbbb', finalFilePath: '/tmp/completed.mp4', fileName: 'completed.mp4' });
 
-    expect(store.completedFile(taskId)).toBe('/tmp/completed.mp4');
     expect(store.snapshot()[0]).toMatchObject({ finalFilePath: '/tmp/completed.mp4', fileName: 'completed.mp4' });
   });
 
@@ -42,5 +41,17 @@ describe('DownloadQueueStore', () => {
     expect(store.activeTaskIds()).toEqual([second, first]);
     expect(store.failActive('offline')).toBe(2);
     expect(store.findActive('ccccccccccc', 'video')).toBeUndefined();
+  });
+
+  it('separates cancellations from failures and replaces the old row on retry', () => {
+    const store = new DownloadQueueStore();
+    const first = '00000000-0000-4000-8000-000000000006';
+    const retry = '00000000-0000-4000-8000-000000000007';
+    store.add(task(first, 'eeeeeeeeeee', 'Stopped'), 1);
+    store.apply({ type: 'download_failed', taskId: first, reason: 'Download cancelled' });
+    expect(store.snapshot()).toMatchObject([{ status: 'cancelled' }]);
+    expect(store.snapshot()[0]?.error).toBeUndefined();
+    store.add(task(retry, 'eeeeeeeeeee', 'Stopped'), 2);
+    expect(store.snapshot().map(({ taskId, status }) => ({ taskId, status }))).toEqual([{ taskId: retry, status: 'queued' }]);
   });
 });

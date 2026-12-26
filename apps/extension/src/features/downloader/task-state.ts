@@ -1,4 +1,4 @@
-import type { DownloadQueueTask, DownloadStatus, HelperMessage } from '@local-downloader/protocol';
+import { DOWNLOAD_CANCELLED_REASON, type DownloadQueueTask, type DownloadStatus, type HelperMessage } from '@local-downloader/protocol';
 
 /** Progress of one download as shown on the page buttons. A null percent means the total size is unknown. */
 export type TaskState = {
@@ -39,9 +39,14 @@ export function stateFromEvent(event: TaskEvent): TaskState {
     };
     case 'download_processing': return { taskId, status: 'processing' };
     case 'download_completed': return { taskId, status: 'completed' };
-    case 'download_failed': return { taskId, status: 'failed', error: event.reason };
+    case 'download_failed': return event.reason === DOWNLOAD_CANCELLED_REASON
+      ? { taskId, status: 'cancelled' }
+      : { taskId, status: 'failed', error: event.reason };
   }
 }
+
+export const MISSING_FILE_ERROR = '파일을 찾을 수 없습니다. 누르면 다시 받습니다';
+export const OPEN_FILE_ERROR = '파일을 열 수 없습니다';
 
 export function formatBytes(bytes: number): string {
   const megabytes = bytes / 1_000_000;

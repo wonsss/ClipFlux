@@ -128,6 +128,35 @@ describe('ThumbnailInjector', () => {
     expect(videoButton()?.dataset['indeterminate']).toBe('true');
   });
 
+  it('shows a finished file in Finder, downloads again with Option, and recovers from a missing file', async () => {
+    let missing = false;
+    sendMessage.mockImplementation((message) => Promise.resolve(
+      (message as { type?: string }).type === 'open_download' ? { ok: !missing, missing } : [],
+    ));
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    const complete = () => emit({ type: 'download_completed', taskId, kind: 'video', videoId: 'dQw4w9WgXcQ', finalFilePath: '/tmp/a.mp4', fileName: 'a.mp4' });
+    complete();
+    videoButton()?.click();
+    expect(sendMessage.mock.calls.at(-1)?.[0]).toEqual({ type: 'open_download', videoId: 'dQw4w9WgXcQ', kind: 'video', reveal: true });
+    expect(startCount()).toBe(0);
+    videoButton()?.dispatchEvent(new MouseEvent('click', { altKey: true }));
+    expect(startCount()).toBe(1);
+    complete();
+    missing = true;
+    videoButton()?.click();
+    await vi.waitFor(() => expect(videoButton()?.dataset['state']).toBe('failed'));
+    videoButton()?.click();
+    expect(startCount()).toBe(2);
+  });
+
+  it('returns to idle after a cancellation', () => {
+    new ThumbnailInjector(vi.fn()).inject(settings);
+    emit({ type: 'download_started', taskId, kind: 'video', videoId: 'dQw4w9WgXcQ' });
+    emit({ type: 'download_failed', taskId, reason: 'Download cancelled' });
+    expect(videoButton()?.dataset['state']).toBeUndefined();
+    expect(videoButton()?.title).toBe('비디오 다운로드');
+  });
+
   it('skips mix and playlist cards but keeps single videos opened from a list', () => {
     const card = (href: string, inner = '') => `<yt-lockup-view-model><a class="ytLockupViewModelContentImage" href="${href}">${inner}<yt-thumbnail-view-model></yt-thumbnail-view-model></a></yt-lockup-view-model>`;
     document.body.innerHTML = card('https://www.youtube.com/watch?v=aaaaaaaaaaa&list=RDaaaaaaaaaaa&start_radio=1')
@@ -161,8 +190,8 @@ describe('ThumbnailInjector', () => {
     await vi.waitFor(() => {
       expect(document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.dataset['state']).toBe('complete');
     });
-    expect(document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.title).toBe('이미 다운로드됨 · 다시 다운로드');
-    expect(document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.getAttribute('aria-label')).toContain('이미 다운로드됨');
+    expect(document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.title).toBe('Finder에서 보기 · Option+클릭하면 다시 받기');
+    expect(document.querySelector<HTMLButtonElement>('[data-kind="video"]')?.getAttribute('aria-label')).toContain('Finder에서 보기');
     expect(document.querySelector<HTMLButtonElement>('[data-kind="audio"]')?.dataset['state']).toBeUndefined();
   });
 

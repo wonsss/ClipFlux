@@ -1,7 +1,9 @@
-import type { DownloadHistoryEntry, DownloadKind, DownloadQueueTask, ExtensionSettings, HelperMessage, StartDownloadResponse } from '@local-downloader/protocol';
+import type { DownloadHistoryEntry, DownloadKind, DownloadQueueTask, ExtensionSettings, FileActionResponse, HelperMessage, StartDownloadResponse } from '@local-downloader/protocol';
 import { currentVideoId, isMixUrl } from './page';
-import { formatBytes, isActiveStatus, stateFromEvent, stateFromTask, type TaskState } from './task-state';
+import { formatBytes, isActiveStatus, MISSING_FILE_ERROR, OPEN_FILE_ERROR, stateFromEvent, stateFromTask, type TaskState } from './task-state';
 import { safeSendRuntimeMessage } from '../../lib/extension-context';
+
+type ButtonSettings = Pick<ExtensionSettings, 'enabled' | 'showVideoButton' | 'showAudioButton'>;
 
 const CARD_SELECTOR = [
   'ytd-rich-item-renderer',
@@ -46,7 +48,7 @@ export class ThumbnailInjector {
     }).catch(() => undefined);
   }
 
-  public inject(settings: ExtensionSettings, root: ParentNode = document): void {
+  public inject(settings: ButtonSettings, root: ParentNode = document): void {
     this.pruneDisconnectedButtons();
     if (!settings.enabled) {
       for (const actions of document.querySelectorAll<HTMLElement>('[data-local-downloader-thumbnail-actions="true"]')) actions.hidden = true;
@@ -101,6 +103,7 @@ export class ThumbnailInjector {
       event.preventDefault();
       event.stopPropagation();
       if (isActiveStatus(this.states.get(key)?.status)) return;
+      if (button.dataset['state'] === 'complete' && !event.altKey) { this.reveal(key, videoId, kind); return; }
       const taskId = crypto.randomUUID();
       this.startedHere.add(taskId);
       this.setState(key, { taskId, status: 'queued' });
@@ -151,6 +154,14 @@ export class ThumbnailInjector {
     this.setState(key, stateFromEvent(event));
   }
 
+  private reveal(key: string, videoId: string, kind: DownloadKind): void {
+    void safeSendRuntimeMessage<FileActionResponse>({ type: 'open_download', videoId, kind, reveal: true }).then((response) => {
+      if (response.ok) return;
+      if (response.missing) this.downloaded.delete(key);
+      this.setState(key, { taskId: '', status: response.missing ? 'failed' : 'completed', error: response.missing ? MISSING_FILE_ERROR : OPEN_FILE_ERROR });
+    }).catch(() => undefined);
+  }
+
   private setState(key: string, state: TaskState): void {
     this.states.set(key, state);
     for (const button of this.buttonsByDownload.get(key) ?? []) this.render(button);
@@ -179,9 +190,9 @@ export class ThumbnailInjector {
     }
     button.title = state !== undefined && busy ? busyTitle(state)
       : failed ? state.error ?? '다운로드 실패'
-        : complete ? '이미 다운로드됨 · 다시 다운로드' : `${kindLabel} 다운로드`;
+        : complete ? state?.error ?? 'Finder에서 보기 · Option+클릭하면 다시 받기' : `${kindLabel} 다운로드`;
     button.setAttribute('aria-label', complete
-      ? `${displayTitle} ${kindLabel} 이미 다운로드됨. 다시 다운로드`
+      ? `${displayTitle} ${kindLabel} 다운로드됨. Finder에서 보기`
       : `${displayTitle} ${kindLabel} 다운로드`);
     if (busy) button.setAttribute('aria-busy', 'true');
     else button.removeAttribute('aria-busy');
@@ -202,7 +213,7 @@ export class ThumbnailInjector {
     }
   }
 
-  private applyVisibility(actions: HTMLElement, settings: ExtensionSettings): void {
+  private applyVisibility(actions: HTMLElement, settings: ButtonSettings): void {
     actions.hidden = !settings.enabled;
     const video = actions.querySelector<HTMLElement>('[data-kind="video"]');
     const audio = actions.querySelector<HTMLElement>('[data-kind="audio"]');

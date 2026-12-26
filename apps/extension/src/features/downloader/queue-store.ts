@@ -1,6 +1,6 @@
-import type { BrowserStartDownloadPayload, DownloadKind, DownloadQueueTask, HelperMessage, StartDownloadPayload } from '@local-downloader/protocol';
+import { DOWNLOAD_CANCELLED_REASON, type BrowserStartDownloadPayload, type DownloadKind, type DownloadQueueTask, type HelperMessage, type StartDownloadPayload } from '@local-downloader/protocol';
 
-const TERMINAL = new Set<DownloadQueueTask['status']>(['completed', 'failed']);
+const TERMINAL = new Set<DownloadQueueTask['status']>(['completed', 'failed', 'cancelled']);
 
 export class DownloadQueueStore {
   private readonly tasks = new Map<string, DownloadQueueTask>();
@@ -14,6 +14,10 @@ export class DownloadQueueStore {
       createdAt: now,
       ...(payload.displayTitle === undefined ? {} : { title: payload.displayTitle }),
     };
+    // Starting again replaces the finished row of the same download.
+    for (const [taskId, previous] of this.tasks) {
+      if (previous.videoId === payload.videoId && previous.kind === payload.kind && TERMINAL.has(previous.status)) this.tasks.delete(taskId);
+    }
     this.tasks.set(payload.taskId, task);
     this.prune();
     return { taskId: payload.taskId, videoId: payload.videoId, kind: payload.kind, url: payload.url };
@@ -34,7 +38,9 @@ export class DownloadQueueStore {
       finalFilePath: event.finalFilePath,
       fileName: event.fileName,
     }));
-    if (event.type === 'download_failed') this.tasks.set(event.taskId, withoutPosition({ ...task, status: 'failed', error: event.reason }));
+    if (event.type === 'download_failed') this.tasks.set(event.taskId, withoutPosition(event.reason === DOWNLOAD_CANCELLED_REASON
+      ? { ...task, status: 'cancelled' }
+      : { ...task, status: 'failed', error: event.reason }));
   }
 
   public snapshot(): DownloadQueueTask[] {
@@ -66,9 +72,8 @@ export class DownloadQueueStore {
     return failed;
   }
 
-  public completedFile(taskId: string): string | undefined {
-    const task = this.tasks.get(taskId);
-    return task?.status === 'completed' ? task.finalFilePath : undefined;
+  public title(taskId: string): string | undefined {
+    return this.tasks.get(taskId)?.title;
   }
 
   private prune(): void {

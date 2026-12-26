@@ -18,7 +18,7 @@ export default defineConfig({
       48: 'icons/icon-48.png',
       128: 'icons/icon-128.png',
     },
-    permissions: ['storage', 'nativeMessaging'],
+    permissions: ['storage', 'nativeMessaging', 'notifications'],
     host_permissions: ['https://www.youtube.com/*'],
     action: {
       default_title: 'ClipFlux',

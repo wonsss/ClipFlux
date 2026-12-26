@@ -26,12 +26,16 @@ export class DownloadHistoryStore {
     return parsed.success ? parsed.data : [];
   }
 
-  public record(videoId: string, kind: DownloadKind, completedAt = Date.now()): Promise<void> {
+  public async find(videoId: string, kind: DownloadKind): Promise<DownloadHistoryEntry | undefined> {
+    return (await this.snapshot()).find((entry) => entry.videoId === videoId && entry.kind === kind);
+  }
+
+  public record(entry: DownloadHistoryEntry): Promise<void> {
     this.pendingWrite = this.pendingWrite.then(async () => {
       const history = await this.read();
       const next = [
-        { videoId, kind, completedAt },
-        ...history.filter((entry) => entry.videoId !== videoId || entry.kind !== kind),
+        entry,
+        ...history.filter((previous) => previous.videoId !== entry.videoId || previous.kind !== entry.kind),
       ].slice(0, MAX_ENTRIES);
       await this.storage.set({ [STORAGE_KEY]: next });
     });

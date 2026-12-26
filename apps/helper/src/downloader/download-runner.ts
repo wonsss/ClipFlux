@@ -64,6 +64,13 @@ export class DownloadRunner {
     const command = buildDownloadCommand(request, settings, paths);
     await mkdir(command.outputDirectory, { recursive: true, mode: 0o700 });
     await mkdir(command.stagingDirectory, { recursive: true, mode: 0o700 });
+    if (this.cancellations.delete(request.taskId)) {
+      this.activeRequests.delete(request.taskId);
+      void rm(command.stagingDirectory, { recursive: true, force: true }).catch(() => undefined);
+      sink({ type: 'download_failed', taskId: request.taskId, reason: DOWNLOAD_CANCELLED_REASON });
+      this.pump();
+      return;
+    }
     const child = spawn(command.executable, command.args, { shell: false, stdio: ['ignore', 'pipe', 'pipe'], detached: false });
     this.tasks.set(request.taskId, child);
     sink({ type: 'download_started', taskId: request.taskId, kind: request.kind, videoId: request.videoId });
@@ -114,6 +121,7 @@ export class DownloadRunner {
     });
     } catch (error) {
       this.activeRequests.delete(request.taskId);
+      this.cancellations.delete(request.taskId);
       sink({ type: 'download_failed', taskId: request.taskId, reason: friendlyError(error instanceof Error ? error.message : '') });
       this.pump();
     }
@@ -188,7 +196,12 @@ export class DownloadRunner {
       return true;
     }
     const child = this.tasks.get(taskId);
-    if (child === undefined) return false;
+    if (child === undefined) {
+      // Started but not spawned yet; execute() checks this before launching yt-dlp.
+      if (!this.activeRequests.has(taskId)) return false;
+      this.cancellations.add(taskId);
+      return true;
+    }
     this.cancellations.add(taskId);
     child.kill('SIGTERM');
     const timer = setTimeout(() => { if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL'); }, 3000);

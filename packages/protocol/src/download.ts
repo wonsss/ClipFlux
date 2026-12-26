@@ -4,7 +4,7 @@ export const DownloadKindSchema = z.enum(['video', 'audio']);
 export type DownloadKind = z.infer<typeof DownloadKindSchema>;
 
 export const DownloadStatusSchema = z.enum([
-  'idle', 'queued', 'downloading', 'processing', 'completed', 'failed',
+  'idle', 'queued', 'downloading', 'processing', 'completed', 'failed', 'cancelled',
 ]);
 export type DownloadStatus = z.infer<typeof DownloadStatusSchema>;
 
@@ -35,10 +35,16 @@ export const DOWNLOAD_CANCELLED_REASON = 'Download cancelled';
 /** Reply to start_download; existing is set when the same download is already active. */
 export type StartDownloadResponse = { accepted: boolean; existing?: DownloadQueueTask };
 
+/** Outcome of opening a downloaded file or showing it in Finder; missing means it was moved or deleted. */
+export type FileActionResponse = { ok: boolean; missing: boolean };
+
 export const DownloadHistoryEntrySchema = z.object({
   videoId: z.string().regex(/^[A-Za-z0-9_-]{11}$/),
   kind: DownloadKindSchema,
   completedAt: z.number().int().nonnegative(),
+  // Absent on entries recorded before these were stored.
+  title: z.string().optional(),
+  filePath: z.string().optional(),
 }).strict();
 export type DownloadHistoryEntry = z.infer<typeof DownloadHistoryEntrySchema>;
 

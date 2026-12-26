@@ -69,6 +69,8 @@ summary { border-radius: 4px; cursor: pointer; }
 .toggle-options--disabled input { cursor: not-allowed; }
 .queue-section { padding-top: 14px; }
 .queue-list { display: grid; gap: 2px; max-height: 342px; overflow-y: auto; scrollbar-width: thin; }
+.recent-list { max-height: 236px; }
+.recent-row { display: grid; grid-template-columns: minmax(0, 1fr) 32px; align-items: center; }
 .cancel-all { min-height: 24px; padding: 2px 8px; font-size: 11px; }
 .queue-error { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 0 4px 8px 44px; color: var(--danger); font-size: 11px; line-height: 1.4; }
 .queue-error button { flex: none; min-height: 26px; padding: 3px 8px; color: var(--text); }
