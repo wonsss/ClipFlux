@@ -57,7 +57,7 @@ export class YtDlpUpdater {
 
   private async release(): Promise<Release> {
     const response = await this.fetcher('https://api.github.com/repos/yt-dlp/yt-dlp/releases/latest', {
-      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LocalDownloader/0.1.0' },
+      headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LocalDownloader/0.2.0' },
     });
     if (!response.ok) throw new Error('Unable to check yt-dlp updates');
     return response.json() as Promise<Release>;

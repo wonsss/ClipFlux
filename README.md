@@ -208,7 +208,7 @@ pnpm extension:package
 업로드 파일은 다음 위치에 생깁니다.
 
 ```text
-dist/ClipFlux-extension-0.1.0.zip
+dist/ClipFlux-extension-0.2.0.zip
 ```
 
 ZIP을 풀었을 때 최상위에 바로 `manifest.json`이 있어야 합니다. `chrome-extension/manifest.json`처럼 한 단계 더 감싼 ZIP은 Web Store 업로드 대상이 아닙니다.

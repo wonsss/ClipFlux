@@ -14,7 +14,7 @@ const paths = createRuntimePaths();
 await mkdir(paths.runtimeDirectory, { recursive: true, mode: 0o700 });
 await new YtDlpUpdater(paths.ytDlp).update();
 
-const releaseResponse = await fetch('https://api.github.com/repos/denoland/deno/releases/latest', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LocalDownloader/0.1.0' } });
+const releaseResponse = await fetch('https://api.github.com/repos/denoland/deno/releases/latest', { headers: { Accept: 'application/vnd.github+json', 'User-Agent': 'LocalDownloader/0.2.0' } });
 if (!releaseResponse.ok) throw new Error('Unable to read the official Deno release');
 const release = await releaseResponse.json() as Release;
 const architecture = process.arch === 'arm64' ? 'aarch64' : process.arch === 'x64' ? 'x86_64' : null;

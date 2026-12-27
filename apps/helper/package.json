@@ -1,6 +1,6 @@
 {
   "name": "@local-downloader/helper",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "type": "module",
   "scripts": {
     "dev": "LOCAL_DOWNLOADER_DEV=1 bun --watch src/index.ts",
