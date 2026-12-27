@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs';
 import { defineConfig } from 'wxt';
 
 const rootPackage = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8')) as { version: string };
+// Set by scripts/build-extension.ts; WXT may evaluate this file several times per build.
+const buildVersion = process.env['LOCAL_DOWNLOADER_EXTENSION_VERSION'];
 const extensionKey = process.env['WXT_EXTENSION_KEY'];
 
 export default defineConfig({
@@ -10,7 +12,7 @@ export default defineConfig({
   manifest: {
     name: 'ClipFlux',
     description: 'Download public YouTube videos and audio with a local companion.',
-    version: rootPackage.version,
+    version: buildVersion ?? rootPackage.version,
     ...(extensionKey === undefined ? {} : { key: extensionKey }),
     icons: {
       16: 'icons/icon-16.png',

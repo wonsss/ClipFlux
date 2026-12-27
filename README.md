@@ -156,6 +156,8 @@ LOCAL_DOWNLOADER_EXTENSION_ID=<Chrome에-표시된-32자리-ID> pnpm native:inst
 마지막으로 확장 프로그램 카드의 새로고침 버튼을 누르거나 Chrome을 재시작한 뒤, ClipFlux 팝업에서 `Ready` 상태를 확인합니다.
 
 > `pnpm extension:build`는 `dist/chrome-extension` **폴더 자체를 지우지 않고 내부 파일만 동기화**합니다. 한 번 Chrome에 압축해제 로드한 폴더를 매번 다시 선택할 필요는 없습니다. 단, JavaScript·manifest 변경 사항은 `chrome://extensions`에서 확장 프로그램을 새로고침해야 반영됩니다.
+>
+> 빌드할 때마다 버전 끝의 빌드 번호가 1씩 올라갑니다(예: `0.2.0.1` → `0.2.0.2`). 번호는 git에 올리지 않는 `.build-number` 파일에 저장되며, 이 파일을 지우면 1부터 다시 시작합니다.
 
 ### 개발 중 빠른 루프
 
@@ -208,7 +210,7 @@ pnpm extension:package
 업로드 파일은 다음 위치에 생깁니다.
 
 ```text
-dist/ClipFlux-extension-0.2.0.zip
+dist/ClipFlux-extension-0.2.0.<빌드 번호>.zip
 ```
 
 ZIP을 풀었을 때 최상위에 바로 `manifest.json`이 있어야 합니다. `chrome-extension/manifest.json`처럼 한 단계 더 감싼 ZIP은 Web Store 업로드 대상이 아닙니다.

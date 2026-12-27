@@ -7,3 +7,4 @@ coverage/
 .DS_Store
 apps/extension/.env
 .impeccable/hook.cache.json
+.build-number
